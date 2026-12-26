@@ -1,0 +1,84 @@
+//Processing Task
+void processingTask(void *parameter) {
+  SensorData input;
+  ProcessedData output;
+
+  for (;;) {
+    //Wait until sensor task sends new data
+    if (xQueueReceive(
+      sensorQueue,
+      &input,
+      portMAX_DELAY
+    ) == pdPASS) {
+      output.temperature = input.temperature;
+      output.humidity = input.humidity;
+      if (output.temperature > TEMP_MAX) {
+        output.status = STATUS_TEMPERATURE_HIGH;
+      }
+      else if (output.humidity > HUM_MAX) {
+        output.status = STATUS_HUMIDITY_HIGH;
+      }
+      else {
+        output.status = STATUS_OK;
+      }
+      //Send processed result to the display task
+      xQueueOverwrite(processedQueue, &output);
+    }
+  }
+  //Serial.println("Status: ");
+}
+
+void setup() {
+  Serial.begin(115200);
+
+  pinMode(LED, OUTPUT);
+  pinMode(BUZ, OUTPUT);
+
+  // Starting Queues
+  sensorQueue = xQueueCreate(
+    1,
+    sizeof(SensorData)
+  );
+  processedQueue = xQueueCreate(
+    1,
+    sizeof(ProcessedData)
+  );
+  if (sensorQueue == nullptr || processedQueue == nullptr) {
+    Serial.println("Queue failed");
+  }
+  
+  //Starting tasks
+  xTaskCreatePinnedToCore(
+    readDHT22Task,  //Task function
+    "DHT22 Task",   //Task name
+    4096,           //Task size
+    NULL,           //Parameter
+    1,              //Priority
+    &dhtTaskHandle, //Task handle
+    1               //Core number
+  );
+
+  xTaskCreate(
+    processingTask,
+    "Processing Task",
+    4096,
+    NULL,
+    1,
+    NULL
+  );
+
+  Wire.begin(21, 22); //SDA, SCL
+  if (!display.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {
+    Serial.println("SSD Failed");
+    for (;;);
+  }
+
+  display.clearDisplay();
+  display.setTextSize(2);
+  display.setTextColor(WHITE);
+  display.setCursor(0, 10);
+  display.println("Loading ...");
+  display.display();
+  delay(200);
+  display.clearDisplay();
+}
